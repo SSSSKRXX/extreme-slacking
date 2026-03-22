@@ -1,0 +1,1287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>极限摸鱼 v3 - Roguelite</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #1a1a2e;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#game-container {
+  width: 400px;
+  height: 600px;
+  background: linear-gradient(180deg, #f5f0e8 0%, #e8e0d0 100%);
+  border-radius: 16px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 0 30px rgba(0,0,0,0.5);
+  transition: box-shadow 0.3s;
+}
+
+/* === 顶部信息栏 === */
+#top-bar {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 55px;
+  background: rgba(0,0,0,0.1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  z-index: 10;
+}
+#timer { font-size: 22px; font-weight: bold; color: #333; }
+#coin-display { font-size: 16px; color: #e67e22; font-weight: bold; }
+#combo-display {
+  font-size: 14px; color: #ff4757; font-weight: bold;
+  opacity: 0; transition: opacity 0.2s;
+}
+#combo-display.active { opacity: 1; animation: comboPulse 0.4s ease infinite alternate; }
+@keyframes comboPulse {
+  from { transform: scale(1); } to { transform: scale(1.15); }
+}
+
+/* === 进度条 === */
+#progress-container {
+  position: absolute;
+  top: 50px; left: 50%;
+  transform: translateX(-50%);
+  width: 280px; height: 16px;
+  background: rgba(0,0,0,0.15);
+  border-radius: 8px;
+  overflow: hidden;
+}
+#progress-bar {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, #4ecdc4, #44bd67);
+  border-radius: 8px;
+  transition: width 0.1s linear;
+}
+#progress-text {
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 10px; font-weight: bold; color: #333;
+  text-shadow: 0 0 3px rgba(255,255,255,0.8);
+}
+
+/* === 老板区域 === */
+#boss-area {
+  position: absolute;
+  top: 75px; left: 0; right: 0;
+  height: 160px;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+}
+#boss-alert {
+  font-size: 36px; height: 40px;
+  color: #ff4757; font-weight: bold;
+  animation: alertPulse 0.3s ease infinite alternate;
+}
+@keyframes alertPulse {
+  from { transform: scale(1); opacity: 0.7; }
+  to { transform: scale(1.3); opacity: 1; }
+}
+#boss-emoji { font-size: 72px; transition: transform 0.3s; }
+#boss-label { font-size: 13px; color: #666; margin-top: 4px; font-weight: bold; }
+
+/* === 局中局小游戏区域 === */
+#minigame-overlay {
+  position: absolute;
+  top: 250px; left: 50%;
+  transform: translateX(-50%);
+  width: 320px; height: 200px;
+  background: rgba(0,0,0,0.9);
+  border-radius: 16px;
+  border: 2px solid rgba(255,200,0,0.5);
+  z-index: 40;
+  display: none;
+  overflow: hidden;
+}
+#minigame-title {
+  text-align: center; color: #ffd700;
+  font-size: 14px; font-weight: bold;
+  padding: 6px;
+  background: rgba(255,200,0,0.1);
+}
+#minigame-canvas {
+  width: 320px; height: 160px;
+  display: block;
+}
+#minigame-score {
+  position: absolute; top: 6px; right: 10px;
+  color: #ffd700; font-size: 12px;
+}
+
+/* === 道具栏 === */
+#item-area {
+  position: absolute; bottom: 75px;
+  left: 0; right: 0;
+  display: flex; justify-content: center; gap: 8px;
+  z-index: 10;
+}
+.item-slot {
+  width: 40px; height: 40px;
+  background: rgba(0,0,0,0.1);
+  border: 2px dashed rgba(0,0,0,0.15);
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px;
+  transition: all 0.2s;
+  cursor: pointer;
+}
+.item-slot.active {
+  background: rgba(78,205,196,0.2);
+  border: 2px solid rgba(78,205,196,0.5);
+  animation: itemGlow 1s ease infinite alternate;
+}
+.item-slot.used { opacity: 0.3; cursor: default; }
+@keyframes itemGlow {
+  from { box-shadow: 0 0 5px rgba(78,205,196,0.3); }
+  to { box-shadow: 0 0 15px rgba(78,205,196,0.6); }
+}
+
+/* === 玩家区域 === */
+#player-area {
+  position: absolute; bottom: 45px;
+  left: 0; right: 0;
+  display: flex; flex-direction: column;
+  align-items: center; gap: 4px;
+}
+#player-emoji { font-size: 60px; transition: transform 0.15s; }
+#player-label { font-size: 13px; color: #666; font-weight: bold; }
+#player-area.slacking #player-emoji {
+  animation: slackingBounce 0.5s ease infinite alternate;
+}
+@keyframes slackingBounce {
+  from { transform: translateY(0) rotate(-5deg); }
+  to { transform: translateY(-6px) rotate(5deg); }
+}
+
+/* === 边框 === */
+.safe-border { box-shadow: 0 0 30px rgba(0,0,0,0.5); }
+.warning-border { box-shadow: 0 0 0 4px #ffa502, 0 0 20px rgba(255,165,2,0.3); }
+.danger-border {
+  box-shadow: 0 0 0 4px #ff4757, 0 0 30px rgba(255,71,87,0.5);
+  animation: dangerFlash 0.3s ease infinite alternate;
+}
+@keyframes dangerFlash {
+  from { box-shadow: 0 0 0 4px #ff4757; }
+  to { box-shadow: 0 0 0 6px #ff6b81, 0 0 40px rgba(255,71,87,0.6); }
+}
+
+/* === 飘字 === */
+.float-msg {
+  position: absolute;
+  font-size: 16px; font-weight: bold;
+  pointer-events: none; z-index: 60;
+  animation: floatUp 1s ease forwards;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+}
+@keyframes floatUp {
+  0% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-50px) scale(1.2); }
+}
+
+/* === 浮层 === */
+#overlay {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.9);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  z-index: 100;
+}
+#overlay h2 { font-size: 28px; margin-bottom: 8px; color: #fff; }
+#overlay p { color: #aaa; font-size: 14px; margin-bottom: 16px; text-align: center; line-height: 1.5; }
+#overlay .stats { color: #888; font-size: 12px; margin-bottom: 12px; }
+#overlay button {
+  padding: 12px 32px; font-size: 16px;
+  border: none; border-radius: 25px;
+  background: linear-gradient(135deg, #4ecdc4, #44bd67);
+  color: #fff; cursor: pointer;
+  box-shadow: 0 4px 15px rgba(78,205,196,0.4);
+  transition: transform 0.15s;
+  margin: 4px;
+}
+#overlay button:hover { transform: scale(1.05); }
+#overlay button.secondary {
+  background: linear-gradient(135deg, #e67e22, #d35400);
+  box-shadow: 0 4px 15px rgba(230,126,34,0.4);
+}
+.hidden { display: none !important; }
+
+/* === 商店 === */
+#shop-overlay {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.92);
+  display: flex; flex-direction: column;
+  align-items: center;
+  z-index: 200;
+  overflow-y: auto;
+  padding: 20px;
+}
+#shop-overlay h2 { color: #ffd700; font-size: 24px; margin-bottom: 4px; }
+#shop-coins { color: #e67e22; font-size: 16px; margin-bottom: 16px; }
+.shop-item {
+  width: 340px;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 8px;
+  display: flex; align-items: center; gap: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.shop-item:hover { background: rgba(255,255,255,0.15); border-color: rgba(255,200,0,0.3); }
+.shop-item.owned { border-color: #4ecdc4; opacity: 0.6; cursor: default; }
+.shop-item .item-emoji { font-size: 32px; }
+.shop-item .item-info { flex: 1; }
+.shop-item .item-name { color: #fff; font-weight: bold; font-size: 14px; }
+.shop-item .item-desc { color: #aaa; font-size: 11px; margin-top: 2px; }
+.shop-item .item-price { color: #e67e22; font-weight: bold; font-size: 14px; }
+.shop-item .item-owned { color: #4ecdc4; font-size: 12px; }
+#shop-close {
+  margin-top: 16px;
+  padding: 10px 28px; font-size: 14px;
+  border: none; border-radius: 20px;
+  background: rgba(255,255,255,0.15);
+  color: #fff; cursor: pointer;
+}
+</style>
+</head>
+<body>
+
+<div id="game-container" class="safe-border">
+  <!-- 顶部 -->
+  <div id="top-bar">
+    <div id="timer">⏰ 60</div>
+    <div id="combo-display">🔥 COMBO x1</div>
+    <div id="coin-display">💰 0</div>
+  </div>
+  <div id="progress-container">
+    <div id="progress-bar"></div>
+    <div id="progress-text">快乐值: 0%</div>
+  </div>
+
+  <!-- 老板 -->
+  <div id="boss-area">
+    <div id="boss-alert"></div>
+    <div id="boss-emoji">👨‍💼</div>
+    <div id="boss-label">老板（背对你）</div>
+  </div>
+
+  <!-- 局中局小游戏 -->
+  <div id="minigame-overlay">
+    <div id="minigame-title">🎮 接金币！</div>
+    <canvas id="minigame-canvas" width="320" height="160"></canvas>
+    <div id="minigame-score">得分: 0</div>
+  </div>
+
+  <!-- 道具栏 -->
+  <div id="item-area">
+    <div class="item-slot" id="item-0"></div>
+    <div class="item-slot" id="item-1"></div>
+    <div class="item-slot" id="item-2"></div>
+  </div>
+
+  <!-- 玩家 -->
+  <div id="player-area">
+    <div id="player-emoji">💻</div>
+    <div id="player-label">工作中...</div>
+  </div>
+
+  <!-- 浮层 -->
+  <div id="overlay">
+    <h2 id="overlayTitle">🐟 极限摸鱼</h2>
+    <p id="overlayMsg"></p>
+    <div class="stats" id="overlayStats"></div>
+    <button id="overlayBtn" onclick="startGame()">开始摸鱼！</button>
+    <button id="shopBtn" class="secondary" onclick="openShop()">🛒 升级商店</button>
+  </div>
+
+  <!-- 商店 -->
+  <div id="shop-overlay" class="hidden">
+    <h2>🛒 升级商店</h2>
+    <div id="shop-coins">💰 金币: 0</div>
+    <div id="shop-items"></div>
+    <button id="shop-close" onclick="closeShop()">返回</button>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// 🎮 游戏配置
+// ============================================================
+
+const GAME_DURATION = 60;
+const BASE_SLACK_RATE = 3;
+
+// 升级商店物品
+const UPGRADES = [
+  { id: 'mirror', emoji: '🪞', name: '工位后视镜', desc: '危险期缩短 0.3 秒（更安全）', price: 60, maxLevel: 3 },
+  { id: 'keyboard', emoji: '⌨️', name: '机械键盘', desc: '松手后无敌帧延长 0.2 秒', price: 50, maxLevel: 3 },
+  { id: 'decoy', emoji: '🧸', name: '替身假人', desc: '拥有一条额外生命', price: 80, maxLevel: 1 },
+  { id: 'coffee2', emoji: '☕', name: '高级咖啡', desc: '摸鱼速度永久+15%', price: 70, maxLevel: 5 },
+  { id: 'lucky', emoji: '🍀', name: '幸运符', desc: '道具出现概率+25%', price: 50, maxLevel: 3 },
+  { id: 'combo_book', emoji: '📖', name: '摸鱼宝典', desc: 'Combo 倍率大幅提升', price: 120, maxLevel: 3 },
+];
+
+// 难度配置
+const DIFFICULTY = [
+  { safeMin: 3000, safeMax: 5000, warnMin: 800, warnMax: 1500, dangerMin: 1000, dangerMax: 2000, eventChance: 0.12, itemChance: 0.15 },
+  { safeMin: 2500, safeMax: 4000, warnMin: 600, warnMax: 1200, dangerMin: 1200, dangerMax: 2500, eventChance: 0.18, itemChance: 0.12 },
+  { safeMin: 2000, safeMax: 3500, warnMin: 400, warnMax: 1000, dangerMin: 1500, dangerMax: 3000, eventChance: 0.22, itemChance: 0.1 },
+  { safeMin: 1500, safeMax: 3000, warnMin: 300, warnMax: 800, dangerMin: 1800, dangerMax: 3500, eventChance: 0.28, itemChance: 0.08 },
+  { safeMin: 1000, safeMax: 2500, warnMin: 200, warnMax: 600, dangerMin: 2000, dangerMax: 4000, eventChance: 0.3, itemChance: 0.05 },
+];
+
+// 随机事件
+const EVENTS = [
+  { emoji: '📞', title: '电话来了！', desc: '老板的电话响了', effect: 'safe', duration: 3500 },
+  { emoji: '🤝', title: '同事串门', desc: '有人来找老板聊天', effect: 'safe', duration: 4500 },
+  { emoji: '☕', title: '老板去倒水', desc: '老板离开座位', effect: 'free', duration: 5000 },
+  { emoji: '📱', title: '老板刷手机', desc: '老板在看手机', effect: 'safe', duration: 3000 },
+  { emoji: '😤', title: '老板心情不好', desc: '更加警觉！', effect: 'alert', duration: 0 },
+  { emoji: '📊', title: '紧急会议', desc: '老板被叫走了！', effect: 'free', duration: 6000 },
+  { emoji: '🎂', title: '同事过生日', desc: '气氛轻松', effect: 'safe', duration: 4000 },
+  { emoji: '🌧️', title: '下雨了', desc: '老板在看窗外', effect: 'safe', duration: 3000 },
+];
+
+// 道具
+const ITEMS = [
+  { emoji: '☕', name: '咖啡', desc: '老板分心3秒', effect: 'distract', duration: 3000 },
+  { emoji: '🎧', name: '耳机', desc: '摸鱼速度+50%（本局）', effect: 'boost', duration: 0 },
+  { emoji: '🧸', name: '解压玩具', desc: '+5%快乐值', effect: 'bonus', value: 5 },
+  { emoji: '🔋', name: '充电宝', desc: '时间+3秒', effect: 'time', value: 3 },
+  { emoji: '🍫', name: '巧克力', desc: '+8%快乐值', effect: 'bonus', value: 8 },
+];
+
+// 局中局小游戏类型
+const MINIGAMES = [
+  { id: 'catch', title: '🎮 接金币！左右移动接住金币', emoji: '🪙' },
+  { id: 'tap', title: '👆 疯狂点击！快速点击得分', emoji: '👆' },
+  { id: 'avoid', title: '💨 躲避！左右移动躲开炸弹', emoji: '💣' },
+];
+
+// ============================================================
+// 📦 游戏状态
+// ============================================================
+
+const BOSS_STATES = { SAFE: 'safe', WARNING: 'warning', DANGER: 'danger' };
+
+let bossState = BOSS_STATES.SAFE;
+let happiness = 0;
+let timeLeft = 60;
+let gameRunning = false;
+let isSlacking = false;
+let gameTimer = null;
+let bossTimer = null;
+let happinessTimer = null;
+let eventTimer = null;
+let itemTimer = null;
+let difficultyLevel = 0;
+let totalSlackTime = 0;
+let eventsTriggered = 0;
+let itemsCollected = 0;
+let collectedItems = [];
+let eventActive = false;
+let boostMultiplier = 1;
+let comboCount = 0;
+let comboMultiplier = 1;
+let maxCombo = 0;
+let coins = parseInt(localStorage.getItem('slacking_coins') || '0');
+let upgrades = JSON.parse(localStorage.getItem('slacking_upgrades') || '{}');
+let hasExtraLife = false;
+let extraLifeUsed = false;
+let warningStartTime = 0;       // WARNING 开始时间（用于完美闪避判定）
+let dangerScheduledTime = 0;    // 计划中的 DANGER 触发时间
+let isFakeOut = false;          // 本次 WARNING 是否假动作
+
+// 局中局状态
+let minigameActive = false;
+let minigameType = null;
+let minigameScore = 0;
+let minigameTarget = 0;
+let minigameTimer = null;
+let minigameCanvas, minigameCtx;
+let minigameObjects = [];
+let minigamePlayer = { x: 160, y: 140 };
+let minigameInterval = null;
+
+// DOM
+const container = document.getElementById('game-container');
+const timerEl = document.getElementById('timer');
+const progressBar = document.getElementById('progress-bar');
+const progressText = document.getElementById('progress-text');
+const bossEmoji = document.getElementById('boss-emoji');
+const bossLabel = document.getElementById('boss-label');
+const bossAlert = document.getElementById('boss-alert');
+const playerEmoji = document.getElementById('player-emoji');
+const playerLabel = document.getElementById('player-label');
+const playerArea = document.getElementById('player-area');
+const overlay = document.getElementById('overlay');
+const overlayTitle = document.getElementById('overlayTitle');
+const overlayMsg = document.getElementById('overlayMsg');
+const overlayStats = document.getElementById('overlayStats');
+const comboDisplay = document.getElementById('combo-display');
+const coinDisplay = document.getElementById('coin-display');
+const minigameOverlay = document.getElementById('minigame-overlay');
+const minigameTitle = document.getElementById('minigame-title');
+const minigameScoreEl = document.getElementById('minigame-score');
+
+// ============================================================
+// 🚀 开始游戏
+// ============================================================
+
+function startGame() {
+  try {
+  happiness = 0;
+  timeLeft = GAME_DURATION;
+  gameRunning = true;
+  isSlacking = false;
+  bossState = BOSS_STATES.SAFE;
+  difficultyLevel = 0;
+  totalSlackTime = 0;
+  eventsTriggered = 0;
+  itemsCollected = 0;
+  collectedItems = [];
+  eventActive = false;
+  boostMultiplier = 1 + (upgrades.coffee2 || 0) * 0.1;
+  comboCount = 0;
+  comboMultiplier = 1;
+  maxCombo = 0;
+  extraLifeUsed = false;
+  hasExtraLife = (upgrades.decoy || 0) > 0;
+
+  updateProgress();
+  updateTimer();
+  updateCombo();
+  updateCoinDisplay();
+  clearItems();
+  setBossState(BOSS_STATES.SAFE);
+  setSlacking(false);
+
+  overlay.classList.add('hidden');
+  document.getElementById('shop-overlay').classList.add('hidden');
+
+  gameTimer = setInterval(() => {
+    timeLeft--;
+    updateTimer();
+    updateDifficulty();
+    if (timeLeft <= 0) endGame('timeout');
+  }, 1000);
+
+  scheduleBossTransition();
+  scheduleRandomEvent();
+  scheduleRandomItem();
+  } catch (err) {
+    console.error('startGame() error:', err);
+    // 强制隐藏浮层，即使其他代码出错
+    const ov = document.getElementById('overlay');
+    if (ov) ov.style.display = 'none';
+  }
+}
+
+// ============================================================
+// 📈 难度递进
+// ============================================================
+
+function updateDifficulty() {
+  const elapsed = GAME_DURATION - timeLeft;
+  let nl = 0;
+  if (elapsed >= 45) nl = 4;
+  else if (elapsed >= 35) nl = 3;
+  else if (elapsed >= 25) nl = 2;
+  else if (elapsed >= 15) nl = 1;
+  if (nl !== difficultyLevel) {
+    difficultyLevel = nl;
+    showFloatMsg(`⚠️ 难度 Lv.${difficultyLevel + 1}`, '#ff4757', 150, 100);
+  }
+}
+
+function getDiffConfig() {
+  return DIFFICULTY[Math.min(difficultyLevel, DIFFICULTY.length - 1)];
+}
+
+// ============================================================
+// 🔄 老板状态机
+// ============================================================
+
+function scheduleBossTransition() {
+  if (!gameRunning) return;
+  const diff = getDiffConfig();
+  let delay;
+
+  switch (bossState) {
+    case BOSS_STATES.SAFE:
+      delay = randomRange(diff.safeMin, diff.safeMax);
+      bossTimer = setTimeout(() => {
+        setBossState(BOSS_STATES.WARNING);
+        scheduleBossTransition();
+      }, delay);
+      break;
+
+    case BOSS_STATES.WARNING:
+      // 后视镜升级：缩短警告期（更难贪）
+      const mirrorReduction = (upgrades.mirror || 0) * 300;
+      delay = randomRange(
+        Math.max(300, diff.warnMin - mirrorReduction),
+        Math.max(500, diff.warnMax - mirrorReduction)
+      );
+      dangerScheduledTime = Date.now() + delay;
+
+      bossTimer = setTimeout(() => {
+        // 🎭 假动作：30% 概率虚晃一枪，直接回 SAFE
+        if (Math.random() < 0.3) {
+          isFakeOut = true;
+          showFloatMsg('😏 虚晃一枪！', '#ffa502', 150, 130);
+          bossEmoji.textContent = '🤔';
+          bossLabel.textContent = '老板想了想...又转回去了';
+          setTimeout(() => {
+            setBossState(BOSS_STATES.SAFE);
+            scheduleBossTransition();
+          }, 800);
+        } else {
+          isFakeOut = false;
+          setBossState(BOSS_STATES.DANGER);
+          scheduleBossTransition();
+        }
+      }, delay);
+      break;
+
+    case BOSS_STATES.DANGER:
+      delay = randomRange(diff.dangerMin, diff.dangerMax);
+      bossTimer = setTimeout(() => {
+        setBossState(BOSS_STATES.SAFE);
+        scheduleBossTransition();
+      }, delay);
+      break;
+  }
+}
+
+function setBossState(state) {
+  bossState = state;
+  container.classList.remove('safe-border', 'warning-border', 'danger-border');
+
+  switch (state) {
+    case BOSS_STATES.SAFE:
+      bossEmoji.textContent = '👨‍💼';
+      bossLabel.textContent = '老板（背对你）';
+      bossAlert.textContent = '';
+      container.classList.add('safe-border');
+      warningStartTime = 0;
+      dangerScheduledTime = 0;
+      break;
+
+    case BOSS_STATES.WARNING:
+      bossEmoji.textContent = '😤';
+      bossLabel.textContent = '老板（起疑心了！）';
+      bossAlert.textContent = '⚠️';
+      container.classList.add('warning-border');
+      warningStartTime = Date.now();
+      break;
+
+    case BOSS_STATES.DANGER:
+      bossEmoji.textContent = '👀';
+      bossLabel.textContent = '老板（在盯着你！！）';
+      bossAlert.textContent = '❗';
+      container.classList.add('danger-border');
+      if (isSlacking) {
+        if (hasExtraLife && !extraLifeUsed) {
+          extraLifeUsed = true;
+          hasExtraLife = false;
+          showFloatMsg('🧸 假人替你挡了一次！', '#4ecdc4', 100, 250);
+          setSlacking(false);
+        } else {
+          endGame('caught');
+        }
+      }
+      break;
+  }
+}
+
+// ============================================================
+// 🔥 Combo 系统（进化方向三）
+// ============================================================
+
+function updateCombo() {
+  const comboEl = document.getElementById('combo-display');
+  if (comboCount >= 2) {
+    // Combo 倍率：基础 x3，每多一次 +x1，宝典升级额外 +x1.5/级
+    const bookBonus = (upgrades.combo_book || 0) * 1.5;
+    comboMultiplier = 3 + (comboCount - 2) * (1 + bookBonus);
+    comboEl.textContent = `🔥 COMBO x${comboMultiplier.toFixed(1)}`;
+    comboEl.classList.add('active');
+  } else {
+    comboMultiplier = 1;
+    comboEl.classList.remove('active');
+  }
+}
+
+function addComboPoints(basePoints) {
+  const gained = Math.round(basePoints * comboMultiplier);
+  // 金币也受 combo 加成
+  const coinGain = Math.round(gained * 0.5);
+  coins += coinGain;
+  saveData();
+  updateCoinDisplay();
+  return gained;
+}
+
+// ============================================================
+// 🎲 随机事件
+// ============================================================
+
+function scheduleRandomEvent() {
+  if (!gameRunning) return;
+  const diff = getDiffConfig();
+  eventTimer = setTimeout(() => {
+    if (gameRunning && Math.random() < diff.eventChance && !eventActive) {
+      triggerRandomEvent();
+    }
+    scheduleRandomEvent();
+  }, randomRange(5000, 12000));
+}
+
+function triggerRandomEvent() {
+  const evt = EVENTS[Math.floor(Math.random() * EVENTS.length)];
+  eventActive = true;
+  eventsTriggered++;
+
+  showFloatMsg(`${evt.emoji} ${evt.title}`, '#ffd700', 100, 120);
+
+  switch (evt.effect) {
+    case 'safe':
+      clearTimeout(bossTimer);
+      setBossState(BOSS_STATES.SAFE);
+      bossLabel.textContent = evt.desc;
+      setTimeout(() => { eventActive = false; scheduleBossTransition(); }, evt.duration);
+      break;
+    case 'alert':
+      clearTimeout(bossTimer);
+      setBossState(BOSS_STATES.WARNING);
+      setTimeout(() => { eventActive = false; scheduleBossTransition(); }, 2000);
+      break;
+    case 'free':
+      clearTimeout(bossTimer);
+      setBossState(BOSS_STATES.SAFE);
+      bossLabel.textContent = '老板不在！';
+      bossEmoji.textContent = '🏃';
+      setTimeout(() => { eventActive = false; scheduleBossTransition(); }, evt.duration);
+      break;
+  }
+}
+
+// ============================================================
+// 🎁 道具系统
+// ============================================================
+
+function scheduleRandomItem() {
+  if (!gameRunning) return;
+  const diff = getDiffConfig();
+  const luckyBonus = (upgrades.lucky || 0) * 0.2;
+  itemTimer = setTimeout(() => {
+    if (gameRunning && Math.random() < Math.min(diff.itemChance + luckyBonus, 0.5) && collectedItems.length < 3) {
+      spawnItem();
+    }
+    scheduleRandomItem();
+  }, randomRange(8000, 15000));
+}
+
+function spawnItem() {
+  const item = ITEMS[Math.floor(Math.random() * ITEMS.length)];
+  collectedItems.push({ item, used: false });
+  itemsCollected++;
+  updateItemSlots();
+  showFloatMsg(`🎁 ${item.emoji} ${item.name}`, '#4ecdc4', 100, 180);
+}
+
+function updateItemSlots() {
+  for (let i = 0; i < 3; i++) {
+    const slot = document.getElementById(`item-${i}`);
+    if (i < collectedItems.length) {
+      const ci = collectedItems[i];
+      slot.textContent = ci.item.emoji;
+      slot.className = 'item-slot ' + (ci.used ? 'used' : 'active');
+      slot.onclick = ci.used ? null : () => useItem(i);
+      slot.title = `${ci.item.name}: ${ci.item.desc}`;
+    } else {
+      slot.textContent = '';
+      slot.className = 'item-slot';
+      slot.onclick = null;
+    }
+  }
+}
+
+function useItem(index) {
+  if (!gameRunning || collectedItems[index].used) return;
+  const ci = collectedItems[index];
+  ci.used = true;
+
+  switch (ci.item.effect) {
+    case 'distract':
+      clearTimeout(bossTimer);
+      setBossState(BOSS_STATES.SAFE);
+      bossLabel.textContent = '老板在喝咖啡...';
+      bossEmoji.textContent = '☕';
+      showFloatMsg('☕ 老板分心！快摸！', '#4ecdc4', 100, 200);
+      setTimeout(() => { if (gameRunning) scheduleBossTransition(); }, ci.item.duration);
+      break;
+    case 'boost':
+      boostMultiplier *= 1.5;
+      showFloatMsg('🎧 摸鱼速度 +50%！', '#4ecdc4', 100, 200);
+      break;
+    case 'bonus':
+      happiness = Math.min(100, happiness + ci.item.value);
+      updateProgress();
+      showFloatMsg(`🧸 快乐值 +${ci.item.value}%！`, '#4ecdc4', 100, 200);
+      if (happiness >= 100) endGame('win');
+      break;
+    case 'time':
+      timeLeft += ci.item.value;
+      updateTimer();
+      showFloatMsg(`🔋 时间 +${ci.item.value}秒！`, '#4ecdc4', 100, 200);
+      break;
+  }
+  updateItemSlots();
+}
+
+// ============================================================
+// 🎮 局中局小游戏系统（进化方向一）
+// ============================================================
+
+function tryStartMinigame() {
+  // 每次摸鱼有概率触发小游戏
+  if (minigameActive || Math.random() > 0.4) return;
+
+  minigameType = MINIGAMES[Math.floor(Math.random() * MINIGAMES.length)];
+  minigameScore = 0;
+  minigameTarget = randomRange(5, 10);
+  minigameActive = true;
+  minigameObjects = [];
+  minigamePlayer = { x: 160, y: 140 };
+
+  minigameTitle.textContent = minigameType.title;
+  minigameScoreEl.textContent = '得分: 0';
+  minigameOverlay.style.display = 'block';
+
+  minigameCanvas = document.getElementById('minigame-canvas');
+  minigameCtx = minigameCanvas.getContext('2d');
+
+  // 根据游戏类型启动
+  switch (minigameType.id) {
+    case 'catch': startCatchGame(); break;
+    case 'tap': startTapGame(); break;
+    case 'avoid': startAvoidGame(); break;
+  }
+}
+
+function stopMinigame() {
+  minigameActive = false;
+  minigameOverlay.style.display = 'none';
+  if (minigameInterval) clearInterval(minigameInterval);
+  if (minigameTimer) clearTimeout(minigameTimer);
+}
+
+// --- 接金币小游戏 ---
+function startCatchGame() {
+  minigameObjects = [];
+  let spawnCount = 0;
+  const maxSpawn = 15;
+
+  minigameInterval = setInterval(() => {
+    if (!minigameActive) return;
+    const ctx = minigameCtx;
+    ctx.clearRect(0, 0, 320, 160);
+
+    // 生成金币
+    if (spawnCount < maxSpawn && Math.random() < 0.15) {
+      minigameObjects.push({
+        x: randomRange(15, 295),
+        y: -10,
+        type: Math.random() < 0.15 ? 'bomb' : 'coin',
+        speed: randomRange(2, 4),
+      });
+      spawnCount++;
+    }
+
+    // 移动和绘制
+    minigameObjects = minigameObjects.filter(obj => {
+      obj.y += obj.speed;
+
+      // 碰撞检测
+      if (Math.abs(obj.x - minigamePlayer.x) < 25 && Math.abs(obj.y - minigamePlayer.y) < 20) {
+        if (obj.type === 'coin') {
+          minigameScore++;
+          showFloatMsg('+1 🪙', '#ffd700', randomRange(100, 250), randomRange(100, 200));
+        } else {
+          minigameScore = Math.max(0, minigameScore - 2);
+          showFloatMsg('💥 -2', '#ff4757', randomRange(100, 250), randomRange(100, 200));
+        }
+        minigameScoreEl.textContent = `得分: ${minigameScore}`;
+        return false;
+      }
+
+      if (obj.y > 170) return false;
+
+      // 绘制
+      ctx.font = '24px serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(obj.type === 'coin' ? '🪙' : '💣', obj.x, obj.y);
+      return true;
+    });
+
+    // 绘制玩家
+    ctx.font = '30px serif';
+    ctx.fillText('🧺', minigamePlayer.x - 15, minigamePlayer.y + 10);
+
+    // 检查完成
+    if (spawnCount >= maxSpawn && minigameObjects.length === 0) {
+      clearInterval(minigameInterval);
+      finishMinigame();
+    }
+  }, 30);
+
+  // 触摸/鼠标控制
+  const handleMove = (e) => {
+    if (!minigameActive) return;
+    const rect = minigameCanvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    minigamePlayer.x = Math.max(20, Math.min(300, clientX - rect.left));
+  };
+  minigameCanvas.addEventListener('mousemove', handleMove);
+  minigameCanvas.addEventListener('touchmove', handleMove, { passive: true });
+}
+
+// --- 疯狂点击小游戏 ---
+function startTapGame() {
+  let timeLeft = 5;
+  minigameScore = 0;
+
+  const ctx = minigameCtx;
+  const btnX = 160, btnY = 80, btnR = 40;
+
+  const drawScene = () => {
+    ctx.clearRect(0, 0, 320, 160);
+    // 按钮
+    ctx.beginPath();
+    ctx.arc(btnX, btnY, btnR, 0, Math.PI * 2);
+    ctx.fillStyle = `hsl(${minigameScore * 10}, 70%, 50%)`;
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('点我!', btnX, btnY + 6);
+    // 倒计时
+    ctx.fillStyle = '#fff';
+    ctx.font = '14px sans-serif';
+    ctx.fillText(`剩余: ${timeLeft}秒`, 160, 150);
+    minigameScoreEl.textContent = `得分: ${minigameScore}`;
+  };
+
+  drawScene();
+
+  const handleClick = (e) => {
+    if (!minigameActive) return;
+    const rect = minigameCanvas.getBoundingClientRect();
+    const clientX = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
+    const clientY = e.changedTouches ? e.changedTouches[0].clientY : e.clientY;
+    const cx = clientX - rect.left;
+    const cy = clientY - rect.top;
+    if (Math.sqrt((cx - btnX) ** 2 + (cy - btnY) ** 2) < btnR) {
+      minigameScore++;
+      drawScene();
+    }
+  };
+  minigameCanvas.addEventListener('click', handleClick);
+  minigameCanvas.addEventListener('touchend', handleClick, { passive: true });
+
+  minigameInterval = setInterval(() => {
+    timeLeft--;
+    drawScene();
+    if (timeLeft <= 0) {
+      clearInterval(minigameInterval);
+      finishMinigame();
+    }
+  }, 1000);
+}
+
+// --- 躲避炸弹小游戏 ---
+function startAvoidGame() {
+  minigameObjects = [];
+  let spawnCount = 0;
+  const maxSpawn = 20;
+
+  minigameInterval = setInterval(() => {
+    if (!minigameActive) return;
+    const ctx = minigameCtx;
+    ctx.clearRect(0, 0, 320, 160);
+
+    if (spawnCount < maxSpawn && Math.random() < 0.12) {
+      minigameObjects.push({
+        x: randomRange(15, 295), y: -10,
+        speed: randomRange(2, 5),
+      });
+      spawnCount++;
+    }
+
+    minigameObjects = minigameObjects.filter(obj => {
+      obj.y += obj.speed;
+      if (Math.abs(obj.x - minigamePlayer.x) < 18 && Math.abs(obj.y - minigamePlayer.y) < 18) {
+        minigameScore = Math.max(0, minigameScore - 1);
+        minigameScoreEl.textContent = `得分: ${minigameScore}`;
+        return false;
+      }
+      if (obj.y > 170) {
+        minigameScore++;
+        minigameScoreEl.textContent = `得分: ${minigameScore}`;
+        return false;
+      }
+      ctx.font = '22px serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('💣', obj.x, obj.y);
+      return true;
+    });
+
+    ctx.font = '28px serif';
+    ctx.fillText('🏃', minigamePlayer.x - 12, minigamePlayer.y + 10);
+
+    if (spawnCount >= maxSpawn && minigameObjects.length === 0) {
+      clearInterval(minigameInterval);
+      finishMinigame();
+    }
+  }, 30);
+
+  const handleMove = (e) => {
+    if (!minigameActive) return;
+    const rect = minigameCanvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    minigamePlayer.x = Math.max(20, Math.min(300, clientX - rect.left));
+  };
+  minigameCanvas.addEventListener('mousemove', handleMove);
+  minigameCanvas.addEventListener('touchmove', handleMove, { passive: true });
+}
+
+function finishMinigame() {
+  const bonus = minigameScore * 2; // 每分 = 2% 快乐值
+  happiness = Math.min(100, happiness + bonus);
+  updateProgress();
+  showFloatMsg(`🎮 小游戏 +${bonus}% 快乐值！`, '#ffd700', 80, 200);
+
+  // 额外金币奖励
+  const coinBonus = minigameScore * 3;
+  coins += coinBonus;
+  saveData();
+  updateCoinDisplay();
+
+  setTimeout(() => stopMinigame(), 500);
+
+  if (happiness >= 100) endGame('win');
+}
+
+// ============================================================
+// 🖱️ 摸鱼操作
+// ============================================================
+
+function startSlacking(e) {
+  if (!gameRunning) return;
+  e.preventDefault();
+  setSlacking(true);
+}
+
+function stopSlacking(e) {
+  if (!gameRunning) return;
+  e.preventDefault();
+  setSlacking(false);
+}
+
+function setSlacking(slacking) {
+  isSlacking = slacking;
+
+  if (slacking) {
+    playerEmoji.textContent = '🎮';
+    playerLabel.textContent = '摸鱼中...';
+    playerArea.classList.add('slacking');
+
+    // 尝试启动局中局
+    tryStartMinigame();
+
+    if (!happinessTimer) {
+      happinessTimer = setInterval(() => {
+        const rate = BASE_SLACK_RATE * boostMultiplier;
+        const gained = rate * 0.1;
+        happiness = Math.min(100, happiness + gained);
+        totalSlackTime += 0.1;
+
+        // ⚡ Combo 计数：在黄灯期（WARNING）坚持摸鱼 → 3倍收益！
+        if (bossState === BOSS_STATES.WARNING) {
+          comboCount++;
+          updateCombo();
+        }
+
+        updateProgress();
+        if (happiness >= 100) endGame('win');
+      }, 100);
+    }
+
+    // 🔴 危险期（DANGER）：老板回头了 → 立刻 Game Over
+    if (bossState === BOSS_STATES.DANGER) {
+      if (hasExtraLife && !extraLifeUsed) {
+        extraLifeUsed = true;
+        hasExtraLife = false;
+        showFloatMsg('🧸 假人替你挡了一次！', '#4ecdc4', 100, 250);
+        setSlacking(false);
+      } else {
+        endGame('caught');
+      }
+    }
+  } else {
+    playerEmoji.textContent = '💻';
+    playerLabel.textContent = '工作中...';
+    playerArea.classList.remove('slacking');
+
+    // ⚡ 松手时：检查是否触发【完美闪避】
+    if (bossState === BOSS_STATES.WARNING && warningStartTime > 0) {
+      const now = Date.now();
+      const timeUntilDanger = dangerScheduledTime - now;
+
+      // 完美闪避：在 WARNING→DANGER 转换前 0.2 秒内松手
+      if (timeUntilDanger > 0 && timeUntilDanger <= 200) {
+        // 🎯 触发完美闪避！
+        const perfectReward = 20;
+        happiness = Math.min(100, happiness + perfectReward);
+        const coinGain = 30;
+        coins += coinGain;
+        saveData();
+        updateCoinDisplay();
+
+        // 华丽特效
+        showFloatMsg('⚡ 极限操作！完美伪装！', '#ffd700', 60, 180);
+        showFloatMsg(`+${perfectReward}% 💰${coinGain}`, '#4ecdc4', 120, 220);
+        container.style.boxShadow = '0 0 40px rgba(255,215,0,0.8)';
+        setTimeout(() => container.style.boxShadow = '', 500);
+
+        // 清空 combo（已结算完美奖励）
+        comboCount = 0;
+        updateCombo();
+        updateProgress();
+        if (happiness >= 100) endGame('win');
+        return;
+      }
+
+      // 正常松手：结算黄灯区 combo 奖励（3倍！）
+      if (comboCount >= 1) {
+        const bookBonus = (upgrades.combo_book || 0) * 1.5;
+        comboMultiplier = 3 + (comboCount - 1) * (1 + bookBonus);
+        const comboReward = Math.round(comboCount * 2 * comboMultiplier);
+        happiness = Math.min(100, happiness + comboReward);
+        const coinGain = Math.round(comboReward * 0.6);
+        coins += coinGain;
+        saveData();
+        updateCoinDisplay();
+        showFloatMsg(`🔥 黄灯连击 x${comboMultiplier.toFixed(1)}！+${comboReward}%`, '#ff6b9d', 60, 200);
+      }
+    } else if (comboCount >= 1) {
+      // 安全区松手：正常结算（1倍）
+      const comboReward = Math.round(comboCount * 1.5);
+      happiness = Math.min(100, happiness + comboReward);
+      const coinGain = Math.round(comboReward * 0.3);
+      coins += coinGain;
+      saveData();
+      updateCoinDisplay();
+      if (comboCount >= 3) showFloatMsg(`+${comboReward}%`, '#4ecdc4', 150, 200);
+    }
+
+    comboCount = 0;
+    updateCombo();
+
+    // 停止小游戏
+    if (minigameActive) {
+      finishMinigame();
+    }
+
+    if (happinessTimer) {
+      clearInterval(happinessTimer);
+      happinessTimer = null;
+    }
+  }
+}
+
+// ============================================================
+// 🛒 商店系统（进化方向二）
+// ============================================================
+
+function openShop() {
+  const shopOverlay = document.getElementById('shop-overlay');
+  const shopCoins = document.getElementById('shop-coins');
+  const shopItems = document.getElementById('shop-items');
+
+  shopCoins.textContent = `💰 金币: ${coins}`;
+  shopItems.innerHTML = '';
+
+  UPGRADES.forEach(up => {
+    const level = upgrades[up.id] || 0;
+    const maxed = level >= up.maxLevel;
+    const canAfford = coins >= up.price;
+
+    const div = document.createElement('div');
+    div.className = 'shop-item' + (maxed ? ' owned' : '');
+    div.innerHTML = `
+      <div class="item-emoji">${up.emoji}</div>
+      <div class="item-info">
+        <div class="item-name">${up.name} ${maxed ? '(已满级)' : `Lv.${level}`}</div>
+        <div class="item-desc">${up.desc}</div>
+      </div>
+      <div>${maxed ? '<span class="item-owned">✓</span>' : `<span class="item-price">💰${up.price}</span>`}</div>
+    `;
+
+    if (!maxed && canAfford) {
+      div.onclick = () => buyUpgrade(up);
+    }
+
+    shopItems.appendChild(div);
+  });
+
+  shopOverlay.classList.remove('hidden');
+}
+
+function buyUpgrade(up) {
+  if (coins < up.price) return;
+  coins -= up.price;
+  upgrades[up.id] = (upgrades[up.id] || 0) + 1;
+  saveData();
+  updateCoinDisplay();
+  openShop(); // 刷新商店
+}
+
+function closeShop() {
+  document.getElementById('shop-overlay').classList.add('hidden');
+}
+
+function saveData() {
+  localStorage.setItem('slacking_coins', coins.toString());
+  localStorage.setItem('slacking_upgrades', JSON.stringify(upgrades));
+}
+
+// ============================================================
+// 🏁 游戏结束
+// ============================================================
+
+function endGame(reason) {
+  gameRunning = false;
+  clearInterval(gameTimer);
+  clearTimeout(bossTimer);
+  clearInterval(happinessTimer);
+  clearTimeout(eventTimer);
+  clearTimeout(itemTimer);
+  stopMinigame();
+
+  setSlacking(false);
+
+  // 结算金币（快乐值转化）
+  const earnedCoins = Math.floor(happiness * 0.5) + (reason === 'win' ? 30 : 0);
+  coins += earnedCoins;
+  saveData();
+  updateCoinDisplay();
+
+  overlay.classList.remove('hidden');
+
+  const slackPercent = GAME_DURATION > 0 ? Math.round((totalSlackTime / GAME_DURATION) * 100) : 0;
+
+  switch (reason) {
+    case 'caught':
+      overlayTitle.textContent = '😱 你被开除了！';
+      overlayMsg.innerHTML = `老板发现你在摸鱼！<br>快乐值: ${Math.floor(happiness)}%`;
+      break;
+    case 'win':
+      overlayTitle.textContent = '🎉 带薪摸鱼成功！';
+      overlayMsg.innerHTML = `完美！快乐值满了！<br>用时: ${GAME_DURATION - timeLeft}秒`;
+      break;
+    case 'timeout':
+      overlayTitle.textContent = '⏰ 下班！';
+      overlayMsg.innerHTML = `时间到了，快乐值: ${Math.floor(happiness)}%`;
+      break;
+  }
+
+  overlayStats.innerHTML = `
+    难度 Lv.${difficultyLevel + 1} | Combo 最高: ${maxCombo}<br>
+    事件: ${eventsTriggered} | 道具: ${itemsCollected} | 摸鱼率: ${slackPercent}%<br>
+    <span style="color:#e67e22">💰 本局获得: ${earnedCoins} 金币 (总计: ${coins})</span>
+  `;
+
+  overlayBtn.textContent = reason === 'caught' ? '重新找工作...' : '再来一局！';
+}
+
+// ============================================================
+// 🛠 工具函数
+// ============================================================
+
+function updateProgress() {
+  progressBar.style.width = happiness + '%';
+  progressText.textContent = `快乐值: ${Math.floor(happiness)}%`;
+  if (happiness >= 80) progressBar.style.background = 'linear-gradient(90deg, #4ecdc4, #ff6b9d)';
+}
+
+function updateTimer() {
+  timerEl.textContent = `⏰ ${timeLeft}`;
+  timerEl.style.color = timeLeft <= 10 ? '#ff4757' : '';
+}
+
+function updateCoinDisplay() {
+  coinDisplay.textContent = `💰 ${coins}`;
+}
+
+function randomRange(min, max) {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+function clearItems() {
+  for (let i = 0; i < 3; i++) {
+    const slot = document.getElementById('item-' + i);
+    if (slot) { slot.textContent = ''; slot.className = 'item-slot'; }
+  }
+  collectedItems = [];
+}
+
+function showFloatMsg(text, color, x, y) {
+  const el = document.createElement('div');
+  el.className = 'float-msg';
+  el.textContent = text;
+  el.style.color = color || '#fff';
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 1000);
+}
+
+// ============================================================
+// 🖱️ 事件监听
+// ============================================================
+
+container.addEventListener('mousedown', startSlacking);
+container.addEventListener('mouseup', stopSlacking);
+container.addEventListener('mouseleave', stopSlacking);
+container.addEventListener('touchstart', startSlacking, { passive: false });
+container.addEventListener('touchend', stopSlacking, { passive: false });
+container.addEventListener('touchcancel', stopSlacking, { passive: false });
+container.addEventListener('contextmenu', e => e.preventDefault());
+
+// 初始化金币显示
+updateCoinDisplay();
+</script>
+</body>
+</html>
